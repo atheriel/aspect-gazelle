@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"path"
 	"regexp"
 	"strings"
@@ -146,6 +147,10 @@ const importsQueryJsx = importsQuery + `
 var tripleSlashRe = regexp.MustCompile(`^///\s*<reference\s+(?:path|types)\s*=\s*"(?P<lib>[^"]+)"`)
 
 func ParseSource(filePath string, sourceCode []byte) (ParseResult, error) {
+	if isVueFilename(filePath) {
+		return parseVueSource(filePath, sourceCode)
+	}
+
 	var imports []string
 	var jsxImports []string
 	var urlImports []string
@@ -240,6 +245,10 @@ func isTsxFilename(filename string) bool {
 	return ext == ".tsx" || ext == ".jsx"
 }
 
+func isVueFilename(filename string) bool {
+	return path.Ext(filename) == ".vue"
+}
+
 // File extension to language
 func filenameToLanguage(filename string) treeutils.Language {
 	if isTsxFilename(filename) {
@@ -247,4 +256,87 @@ func filenameToLanguage(filename string) treeutils.Language {
 	}
 
 	return typescript.NewLanguage()
+}
+
+var vueScriptOpenTag = regexp.MustCompile(`(?i)<script[^>]*>`)
+var vueScriptCloseTag = []byte("</script>")
+
+// extractVueScriptBlock extracts the content of the first <script> block in a
+// Vue SFC. Returns nil if no script block is found.
+func extractVueScriptBlock(source []byte) []byte {
+	loc := vueScriptOpenTag.FindIndex(source)
+	if loc == nil {
+		return nil
+	}
+	start := loc[1]
+	end := bytes.Index(source[start:], vueScriptCloseTag)
+	if end == -1 {
+		return nil
+	}
+	return source[start : start+end]
+}
+
+// isVueScriptTs returns true if the <script> tag has a lang="ts" attribute.
+func isVueScriptTs(source []byte) bool {
+	loc := vueScriptOpenTag.FindIndex(source)
+	if loc == nil {
+		return false
+	}
+	tag := source[loc[0]:loc[1]]
+	return bytes.Contains(tag, []byte(`lang="ts"`)) || bytes.Contains(tag, []byte(`lang='ts'`))
+}
+
+func parseVueSource(filePath string, sourceCode []byte) (ParseResult, error) {
+	scriptBlock := extractVueScriptBlock(sourceCode)
+	if scriptBlock == nil {
+		return ParseResult{}, nil
+	}
+
+	// Use TypeScript parser — it handles both JS and TS content.
+	lang := typescript.NewLanguage()
+	if isVueScriptTs(sourceCode) {
+		// TS and JS both parse fine with the typescript grammar, but if we ever
+		// need TSX support in Vue we'd switch here.
+		lang = typescript.NewLanguage()
+	}
+
+	BazelLog.Debugf("Parsing Vue SFC script block: %s", filePath)
+
+	tree, err := treeutils.ParseSourceCode(lang, filePath, scriptBlock)
+	if err != nil {
+		return ParseResult{}, &ParseErrors{[]error{err}}
+	}
+	if tree == nil {
+		return ParseResult{}, nil
+	}
+	defer tree.Close()
+
+	var imports []string
+	var urlImports []string
+	var modules []string
+
+	q, err := treeutils.GetQuery(lang, importsQuery)
+	if err != nil {
+		BazelLog.Fatalf("Failed to create js 'importsQuery' for Vue SFC: %v", err)
+	}
+	for queryResult := range tree.Query(q) {
+		caps := queryResult.Captures()
+		if from, isFrom := caps["from"]; isFrom {
+			imports = append(imports, from)
+		} else if from, isFrom := caps["url-from"]; isFrom {
+			urlImports = append(urlImports, from)
+		} else if tripSlash, isTripSlash := caps["triple-slash"]; isTripSlash {
+			if lib, ok := getTripleSlashDirectiveModule(tripSlash); ok {
+				imports = append(imports, lib)
+			}
+		} else if defined, isDefined := caps["defined"]; isDefined {
+			modules = append(modules, defined)
+		}
+	}
+
+	return ParseResult{
+		Imports:    imports,
+		URLImports: urlImports,
+		Modules:    modules,
+	}, nil
 }

@@ -1329,7 +1329,7 @@ func isTranspiledSourceFileExt(ext string) bool {
 // If the file is ts-compatible source code that may contain imports
 func isSourceFileExt(ext string) bool {
 	switch ext {
-	case ".ts", ".cts", ".mts", ".tsx", ".jsx", ".js", ".cjs", ".mjs":
+	case ".ts", ".cts", ".mts", ".tsx", ".jsx", ".js", ".cjs", ".mjs", ".vue":
 		return true
 	default:
 		return false

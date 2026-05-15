@@ -457,6 +457,69 @@ var testCases = []struct {
 		expectedJSXImports: []string{"./images/logo.png", "./images/logo2.gif"},
 	},
 	{
+		desc: "vue sfc with script setup lang=ts",
+		ts: `<!-- Copyright (C) 2024 by Posit Software, PBC. -->
+
+<script setup lang="ts">
+import { ref } from "vue";
+import MyComponent from "@/components/MyComponent.vue";
+import { useStore } from "@/store";
+
+const count = ref(0);
+</script>
+
+<template>
+  <MyComponent :count="count" />
+</template>
+`,
+		filename:        "MyView.vue",
+		expectedImports: []string{"vue", "@/components/MyComponent.vue", "@/store"},
+	},
+	{
+		desc: "vue sfc with plain script block",
+		ts: `<script>
+import Vuex from "vuex";
+import NavPanel from "./NavPanel.vue";
+
+export default {
+  components: { NavPanel },
+};
+</script>
+
+<template>
+  <NavPanel />
+</template>
+`,
+		filename:        "App.vue",
+		expectedImports: []string{"vuex", "./NavPanel.vue"},
+	},
+	{
+		desc: "vue sfc with no script block",
+		ts: `<template>
+  <div>Hello</div>
+</template>
+
+<style scoped>
+.hello { color: red; }
+</style>
+`,
+		filename: "NoScript.vue",
+	},
+	{
+		desc: "vue sfc with script setup (no lang)",
+		ts: `<script setup>
+import { computed } from "vue";
+import Helper from "../utils/helper";
+
+const x = computed(() => 1);
+</script>
+
+<template><div /></template>
+`,
+		filename:        "SetupNoLang.vue",
+		expectedImports: []string{"vue", "../utils/helper"},
+	},
+	{
 		desc: "jsx video poster + sources asset",
 		ts: `
 			<>

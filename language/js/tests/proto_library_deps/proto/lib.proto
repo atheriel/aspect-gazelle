@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package proto;
+package lib;
 
 message User {
   string name = 1;
